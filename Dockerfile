@@ -16,16 +16,19 @@ RUN npm install --omit=dev \
      && ./node_modules/.bin/techdocs-cli --version
 
 # Runtime stage: no compiler. Python (+venv) for mkdocs plus the prebuilt CLI
-# bundle from the build stage. libcap2 is upgraded to the trixie-security build
-# (CVE-2026-4878) because the base image still ships the vulnerable one. npm is
-# removed — techdocs-cli and mkdocs never call it, and its bundled deps
-# (minimatch, tar, sigstore, ...) are a standing source of Trivy HIGH findings.
+# bundle from the build stage. `apt-get upgrade` pulls trixie-security fixes the
+# base image does not ship yet (glibc, zstd, libcap2, ...), which Trivy flags as
+# fixed HIGHs. This replaces pinning each patched package: Debian drops the old
+# build from the archive on every binNMU, so such a pin (libcap2 ...+b1) breaks
+# the build without any change on our side. npm is removed — techdocs-cli and
+# mkdocs never call it, and its bundled deps (minimatch, tar, sigstore, ...) are
+# a standing source of Trivy HIGH findings.
 FROM node:26.15.0-trixie-slim
 RUN apt-get update \
+     && apt-get upgrade -y \
      && apt-get install -y --no-install-recommends \
      python3=3.13.5-1 \
      python3-venv=3.13.5-1 \
-     libcap2=1:2.75-10+deb13u1+b1 \
      && rm -rf /var/lib/apt/lists/* \
      && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=build /opt/techdocs /opt/techdocs
@@ -34,7 +37,7 @@ COPY --from=build /opt/techdocs /opt/techdocs
 # plugins go in a venv. The venv and the CLI's bin dir go first on PATH so
 # `mkdocs` and `techdocs-cli` resolve without activation.
 RUN python3 -m venv /opt/venv \
-     && /opt/venv/bin/pip install --no-cache-dir mkdocs-techdocs-core==1.4.2
+     && /opt/venv/bin/pip install --no-cache-dir mkdocs-techdocs-core==1.7.1
 ENV PATH="/opt/venv/bin:/opt/techdocs/node_modules/.bin:$PATH"
 
 USER node
